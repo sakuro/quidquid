@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: Unreleased
+  Bugfixes:
+    - Pressing Enter in the temporary request editor's quantity field now confirms the request
   Modding:
     - Other mods can open the temporary request editor for a list of ingredients through the quidquid.temporary-request-editor remote interface, and can declare an action on the quidquid-temporary-request input
 ---------------------------------------------------------------------------------------------------
