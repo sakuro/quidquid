@@ -42,6 +42,7 @@ ResearchQueueAction.add_interface()
 CraftAction.add_interface()
 PipetteAction.add_interface()
 TemporaryRequestAction.add_interface()
+TemporaryRequestEditor.add_interface()
 
 local dictionary_sources = { ItemSource, FluidSource, RecipeSource, TechnologySource }
 

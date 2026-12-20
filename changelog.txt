@@ -1,4 +1,8 @@
 ---------------------------------------------------------------------------------------------------
+Version: Unreleased
+  Modding:
+    - Other mods can open the temporary request editor for a list of ingredients through the quidquid.temporary-request-editor remote interface, and can declare an action on the quidquid-temporary-request input
+---------------------------------------------------------------------------------------------------
 Version: 0.13.0
 Date: 2026-10-19
   Changes:
