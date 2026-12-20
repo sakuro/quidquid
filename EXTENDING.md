@@ -351,7 +351,7 @@ to be returned from `execute`:
 
 ### Shared inputs
 
-Two of Quidquid's inputs are meant to be reused by other mods. Declare an action
+Three of Quidquid's inputs are meant to be reused by other mods. Declare an action
 for your own candidate type with one of them as its `input_name`, and use the same
 `label` and `hint`. The player then has one binding and one wording for the idea,
 whichever mod handles the type.
@@ -360,11 +360,41 @@ whichever mod handles the type.
 | --- | --- | --- |
 | `quidquid-open-factoriopedia` | `{ "quidquid.action-open-factoriopedia" }` | `{ "quidquid.action-open-factoriopedia-hint" }` |
 | `quidquid-open-remote-view` | `{ "quidquid.action-open-remote-view" }` | `{ "quidquid.action-open-remote-view-hint" }` |
+| `quidquid-temporary-request` | `{ "quidquid.action-temporary-request" }` | `{ "quidquid.action-temporary-request-hint" }` |
 
 Quidquid itself declares no action on `quidquid-open-remote-view`; the input exists
 for extensions.
 
+For `quidquid-temporary-request`, Quidquid's own action handles items and recipes;
+an action of yours for another candidate type can open the editor described in
+[Temporary request editor](#temporary-request-editor).
+
 Keep failure messages in your own locale: only the input and these keys are shared.
+
+### Temporary request editor
+
+An action can register the materials of something Quidquid does not know, such as a
+blueprint, as a temporary logistics request. Quidquid opens the editor itself, since
+GUI events go to the mod that created the element, so it is a remote interface named
+`quidquid.temporary-request-editor` and not a module to `require`.
+
+| Function | Description |
+| --- | --- |
+| `is_available(player_index)` | `true` when a temporary request can be made now. The same rule as Quidquid's own temporary request action: it is `false` for a player without a character or while logistic requests are not yet unlocked. Use it as your action's `is_available`. |
+| `open(player_index, spec)` | Opens the editor and returns `true`, or returns `false` without opening it when `is_available` is `false`. Raises an error for a malformed `spec`. |
+
+`spec` is a table:
+
+| Field | Description |
+| --- | --- |
+| `caption` | A LocalisedString for the editor's title. |
+| `ingredients` | A non-empty array of `{ name, quality, amount }` for one set: an item name, a quality name and a positive whole number. Entries naming the same item and quality are added together. Fluids cannot be requested. |
+
+The player enters how many sets to request, so each request is the ingredient's
+`amount` times that number, and there is no quality row since every ingredient
+carries its own. Otherwise the editor behaves as for a recipe: existing requests
+prefill the count, the entered number is added to other requests, and the request
+disappears once the player holds it.
 
 ### Tooltip hint
 

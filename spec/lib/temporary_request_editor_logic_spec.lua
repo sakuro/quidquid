@@ -184,4 +184,70 @@ describe("TemporaryRequestEditorLogic", function()
       assert.is_true(TemporaryRequestEditorLogic.is_valid_quantity(200))
     end)
   end)
+
+  describe(".normalize_ingredients", function()
+    it("adds the type and merges entries of the same item and quality", function()
+      local result = TemporaryRequestEditorLogic.normalize_ingredients({
+        { name = "iron-plate", quality = "normal", amount = 2 },
+        { name = "iron-plate", quality = "rare", amount = 1 },
+        { name = "iron-plate", quality = "normal", amount = 3 },
+      })
+      assert.are.same({
+        { type = "item", name = "iron-plate", quality = "normal", amount = 5 },
+        { type = "item", name = "iron-plate", quality = "rare", amount = 1 },
+      }, result)
+    end)
+
+    it("rejects what is not a non-empty array", function()
+      assert.is_nil(TemporaryRequestEditorLogic.normalize_ingredients(nil))
+      assert.is_nil(TemporaryRequestEditorLogic.normalize_ingredients({}))
+    end)
+
+    it("rejects a malformed entry and says which", function()
+      local result, problem = TemporaryRequestEditorLogic.normalize_ingredients({
+        { name = "iron-plate", quality = "normal", amount = 1 },
+        { name = "iron-plate", quality = "normal", amount = 0 },
+      })
+      assert.is_nil(result)
+      assert.is_truthy(problem:find("ingredients[2].amount", 1, true))
+      assert.is_nil(TemporaryRequestEditorLogic.normalize_ingredients({ { name = "x", amount = 1 } }))
+      assert.is_nil(
+        TemporaryRequestEditorLogic.normalize_ingredients({ { name = "x", quality = "normal", amount = 1.5 } })
+      )
+    end)
+  end)
+
+  describe(".list_ingredients", function()
+    it("scales each amount by the number of sets and keeps its quality", function()
+      assert.are.same({
+        { name = "iron-plate", amount = 6, quality = "rare" },
+      }, TemporaryRequestEditorLogic.list_ingredients(
+        { { name = "iron-plate", quality = "rare", amount = 2 } },
+        3
+      ))
+    end)
+  end)
+
+  describe(".list_craft_count", function()
+    local ingredients = {
+      { name = "iron-plate", quality = "normal", amount = 2 },
+      { name = "iron-plate", quality = "rare", amount = 1 },
+    }
+
+    it("takes the smallest set count among the requested ingredients", function()
+      local requested = { ["iron-plate/normal"] = 9, ["iron-plate/rare"] = 3 }
+      local count = TemporaryRequestEditorLogic.list_craft_count(function(name, quality)
+        return requested[name .. "/" .. quality]
+      end, ingredients)
+      assert.are.equal(3, count)
+    end)
+
+    it("skips an ingredient with no request and gives nil when none is requested", function()
+      local count = TemporaryRequestEditorLogic.list_craft_count(function(_, quality)
+        return quality == "rare" and 4 or nil
+      end, ingredients)
+      assert.are.equal(4, count)
+      assert.is_nil(TemporaryRequestEditorLogic.list_craft_count(function() end, ingredients))
+    end)
+  end)
 end)

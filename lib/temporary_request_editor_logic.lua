@@ -64,6 +64,80 @@ function TemporaryRequestEditorLogic.recipe_ingredients(ingredients, craft_count
   return recipe_ingredients
 end
 
+--- Validates a caller-supplied ingredient list and merges repeated entries.
+---
+--- An entry naming the same item and quality as an earlier one is added to it, so each
+--- request slot is written once. Fluids are not accepted, for the reason given at
+--- recipe_ingredients.
+---@param raw any  expected to be an array of { name, quality, amount }
+---@return table|nil  array of { type = "item", name, quality, amount }, nil when `raw`
+---  is not a non-empty array of well-formed entries
+---@return string|nil  what is wrong, when the first result is nil
+function TemporaryRequestEditorLogic.normalize_ingredients(raw)
+  if type(raw) ~= "table" or #raw == 0 then
+    return nil, "ingredients must be a non-empty array"
+  end
+  local merged = {}
+  local by_key = {}
+  for i, entry in ipairs(raw) do
+    if type(entry) ~= "table" then
+      return nil, "ingredients[" .. i .. "] must be a table"
+    end
+    if type(entry.name) ~= "string" or entry.name == "" then
+      return nil, "ingredients[" .. i .. "].name must be a non-empty string"
+    end
+    if type(entry.quality) ~= "string" or entry.quality == "" then
+      return nil, "ingredients[" .. i .. "].quality must be a non-empty string"
+    end
+    if type(entry.amount) ~= "number" or entry.amount <= 0 or entry.amount ~= math.floor(entry.amount) then
+      return nil, "ingredients[" .. i .. "].amount must be a positive whole number"
+    end
+    local key = entry.name .. "/" .. entry.quality
+    local existing = by_key[key]
+    if existing == nil then
+      existing = { type = "item", name = entry.name, quality = entry.quality, amount = 0 }
+      by_key[key] = existing
+      table.insert(merged, existing)
+    end
+    existing.amount = existing.amount + entry.amount
+  end
+  return merged, nil
+end
+
+--- Scales an ingredient list to a number of sets.
+---@param ingredients table  array of { name, quality, amount } for one set
+---@param quantity number  how many sets
+---@return table  array of { name, amount, quality }
+function TemporaryRequestEditorLogic.list_ingredients(ingredients, quantity)
+  local scaled = {}
+  for _, ingredient in ipairs(ingredients) do
+    table.insert(scaled, {
+      name = ingredient.name,
+      amount = ingredient.amount * quantity,
+      quality = ingredient.quality,
+    })
+  end
+  return scaled
+end
+
+--- Derives how many sets of an ingredient list the existing requests cover.
+---
+--- As recipe_craft_count, but each ingredient is looked up at its own quality.
+---@param get_quantity function  (name, quality) -> requested quantity or nil
+---@param ingredients table  array of { name, quality, amount } for one set
+---@return number|nil  nil when none of the ingredients is requested
+function TemporaryRequestEditorLogic.list_craft_count(get_quantity, ingredients)
+  local count = nil
+  for _, ingredient in ipairs(ingredients) do
+    local quantity = get_quantity(ingredient.name, ingredient.quality)
+    if quantity ~= nil then
+      local sets = math.floor(quantity / ingredient.amount)
+      count = count == nil and sets or math.min(count, sets)
+    end
+  end
+  return count
+end
+
 --- Derives a recipe's operation count from existing per-ingredient request
 --- quantities.
 ---

@@ -47,7 +47,17 @@ local function content_of(player)
 end
 
 local function target_from_content(content)
-  return { type = content.tags.quidquid_target_type, name = content.tags.quidquid_target_name }
+  return {
+    type = content.tags.quidquid_target_type,
+    name = content.tags.quidquid_target_name,
+    ingredients = content.tags.quidquid_target_ingredients,
+  }
+end
+
+-- The locale key suffix for the target's kind: its own for each, since the wording
+-- differs (stacks, crafts, sets).
+local function by_kind(target, item, recipe, ingredients)
+  return ({ item = item, recipe = recipe, ingredients = ingredients })[target.type]
 end
 
 local function target_prototype(target)
@@ -111,6 +121,9 @@ local function quantity_row_of(content)
 end
 
 local function ingredients_for(player, target)
+  if target.type == "ingredients" then
+    return target.ingredients
+  end
   if target.type == "item" then
     return { { type = "item", name = target.name, amount = 1 } }
   end
@@ -145,6 +158,12 @@ local function existing_amount(player, target, quality)
     local index = TemporaryRequestAction.find_or_next_slot_index(slots, target.name, quality)
     return index <= #slots and slots[index].min or nil
   end
+  if target.type == "ingredients" then
+    return TemporaryRequestEditorLogic.list_craft_count(function(name, ingredient_quality)
+      local index = TemporaryRequestAction.find_or_next_slot_index(slots, name, ingredient_quality)
+      return index <= #slots and slots[index].min or nil
+    end, ingredients)
+  end
 
   local quantities = {}
   for _, ingredient in ipairs(ingredients) do
@@ -169,13 +188,13 @@ local function quantity_label_caption(player, target, quality)
     for _, ingredient in ipairs(ingredients_for(player, target)) do
       if
         ingredient.type == "item"
-        and TemporaryRequestAction.other_requests(filters, slots, ingredient.name, quality) > 0
+        and TemporaryRequestAction.other_requests(filters, slots, ingredient.name, ingredient.quality or quality) > 0
       then
         additional = true
       end
     end
   end
-  local key = target.type == "item" and "requested-quantity" or "craft-count"
+  local key = by_kind(target, "requested-quantity", "craft-count", "set-count")
   return { "quidquid.temporary-request-editor-" .. key .. (additional and "-additional" or "") .. "-label" }
 end
 
@@ -205,6 +224,9 @@ local function set_quantity_controls(content, quantity)
 end
 
 local function target_ingredients(player, target, craft_count, quality)
+  if target.type == "ingredients" then
+    return TemporaryRequestEditorLogic.list_ingredients(target.ingredients, craft_count)
+  end
   return TemporaryRequestEditorLogic.recipe_ingredients(ingredients_for(player, target), craft_count, quality)
 end
 
@@ -239,17 +261,12 @@ local function recipe_caption(target, quality)
   return tag_with_quality("recipe", target.name, quality)
 end
 
---- Opens the editor for a candidate, prefilled from the player's existing request.
----
---- Closes any editor already open first, so the frame is never built twice. The target
---- and the chosen quality live in the content element's tags rather than in `storage`:
---- the editor is a transient GUI, and the frame going away is exactly when this state
---- should stop existing.
----@param player LuaPlayer
----@param selected_candidate table  an item or recipe candidate
-function TemporaryRequestEditor.open(player, selected_candidate)
-  local target = { type = selected_candidate.type, name = selected_candidate.id }
-
+-- Builds and shows the editor for a target. `title` and `title_tooltip` are passed in
+-- because a list of ingredients has no prototype to take them from. The target and the
+-- chosen quality live in the content element's tags rather than in `storage`: the
+-- editor is a transient GUI, and the frame going away is exactly when this state
+-- should stop existing.
+local function open_target(player, target, title, title_tooltip)
   TemporaryRequestEditor.close(player)
   local qualities = available_qualities(player.force)
   local frame = player.gui.screen.add({
@@ -266,12 +283,12 @@ function TemporaryRequestEditor.open(player, selected_candidate)
     type = "label",
     name = TITLE_LABEL_NAME,
     style = "frame_title",
-    caption = title_caption(target, "normal"),
+    caption = title,
     -- The truncated title drops the tail of the name, so the full one lives in a
     -- tooltip. That needs the label to receive the mouse, which rules out
     -- ignored_by_interaction, which would let clicks fall through
     -- to the titlebar flow that drags the frame. It drags the frame itself instead.
-    tooltip = target_prototype(target).localised_name,
+    tooltip = title_tooltip,
   })
   title_label.drag_target = frame
   title_label.style.maximal_width = TITLE_MAX_WIDTH
@@ -308,6 +325,7 @@ function TemporaryRequestEditor.open(player, selected_candidate)
   content.tags = {
     quidquid_target_type = target.type,
     quidquid_target_name = target.name,
+    quidquid_target_ingredients = target.ingredients,
     quidquid_quality = "normal",
   }
 
@@ -318,7 +336,7 @@ function TemporaryRequestEditor.open(player, selected_candidate)
   })
   input_table.style.horizontally_stretchable = true
 
-  if #qualities > 1 then
+  if #qualities > 1 and target.type ~= "ingredients" then
     input_table.add({ type = "label", caption = { "quidquid.temporary-request-editor-quality-label" } })
     local quality_row = input_table.add({ type = "flow", name = QUALITY_ROW_NAME, direction = "horizontal" })
     quality_row.style.horizontally_stretchable = true
@@ -355,8 +373,9 @@ function TemporaryRequestEditor.open(player, selected_candidate)
     name = MINUS_BUTTON_NAME,
     sprite = target.type == "item" and "quidquid-temporary-request-editor-stack-minus" or "virtual-signal/signal-minus",
     tooltip = {
-      target.type == "item" and "quidquid.temporary-request-editor-stack-minus-tooltip"
-        or "quidquid.temporary-request-editor-quantity-minus-tooltip",
+      "quidquid.temporary-request-editor-"
+        .. by_kind(target, "stack-minus", "quantity-minus", "set-minus")
+        .. "-tooltip",
     },
   })
   quantity_row.add({ type = "textfield", name = TEXTFIELD_NAME })
@@ -365,8 +384,7 @@ function TemporaryRequestEditor.open(player, selected_candidate)
     name = PLUS_BUTTON_NAME,
     sprite = target.type == "item" and "quidquid-temporary-request-editor-stack-plus" or "virtual-signal/signal-plus",
     tooltip = {
-      target.type == "item" and "quidquid.temporary-request-editor-stack-plus-tooltip"
-        or "quidquid.temporary-request-editor-quantity-plus-tooltip",
+      "quidquid.temporary-request-editor-" .. by_kind(target, "stack-plus", "quantity-plus", "set-plus") .. "-tooltip",
     },
   })
 
@@ -379,12 +397,10 @@ function TemporaryRequestEditor.open(player, selected_candidate)
     style = "green_button",
     name = CONFIRM_BUTTON_NAME,
     caption = {
-      target.type == "item" and "quidquid.temporary-request-editor-confirm-item"
-        or "quidquid.temporary-request-editor-confirm-recipe",
+      "quidquid.temporary-request-editor-confirm-" .. by_kind(target, "item", "recipe", "recipe"),
     },
     tooltip = {
-      target.type == "item" and "quidquid.temporary-request-editor-confirm-item-tooltip"
-        or "quidquid.temporary-request-editor-confirm-recipe-tooltip",
+      "quidquid.temporary-request-editor-confirm-" .. by_kind(target, "item", "recipe", "ingredients") .. "-tooltip",
     },
   })
   local right_spacer = button_row.add({ type = "empty-widget" })
@@ -393,6 +409,30 @@ function TemporaryRequestEditor.open(player, selected_candidate)
   set_quantity_controls(content, initial_quantity)
   player.opened = frame
   quantity_row_of(content)[TEXTFIELD_NAME].focus()
+end
+
+--- Opens the editor for a candidate, prefilled from the player's existing request.
+---
+--- Closes any editor already open first, so the frame is never built twice.
+---@param player LuaPlayer
+---@param selected_candidate table  an item or recipe candidate
+function TemporaryRequestEditor.open(player, selected_candidate)
+  local target = { type = selected_candidate.type, name = selected_candidate.id }
+  open_target(player, target, title_caption(target, "normal"), target_prototype(target).localised_name)
+end
+
+--- Opens the editor for a list of ingredients that a caller supplies, such as the
+--- materials of a blueprint.
+---
+--- The quantity counts sets of the list, and each ingredient keeps the quality it came
+--- with, so there is no quality row.
+---@param player LuaPlayer
+---@param caption LocalisedString  the title, also shown in full as its tooltip
+---@param ingredients table  array of { type = "item", name, quality, amount } for one
+---  set, as TemporaryRequestEditorLogic.normalize_ingredients returns it
+function TemporaryRequestEditor.open_ingredients(player, caption, ingredients)
+  local target = { type = "ingredients", ingredients = ingredients, caption = caption }
+  open_target(player, target, caption, caption)
 end
 
 --- Destroys the editor frame if it is open. Safe to call when it is not.
@@ -411,11 +451,9 @@ local function select_quality(player, quality)
   end
   local content = frame[CONTENT_NAME]
   local target = target_from_content(content)
-  content.tags = {
-    quidquid_target_type = target.type,
-    quidquid_target_name = target.name,
-    quidquid_quality = quality,
-  }
+  local tags = content.tags
+  tags.quidquid_quality = quality
+  content.tags = tags
   frame[TITLEBAR_NAME][TITLE_LABEL_NAME].caption = title_caption(target, quality)
   local quality_row = content[INPUT_TABLE_NAME][QUALITY_ROW_NAME]
   if quality_row ~= nil then
@@ -468,6 +506,7 @@ function TemporaryRequestEditor.confirm(player)
   end
 
   local ingredients = target_ingredients(player, target, quantity, quality)
+  local caption = get_frame(player)[TITLEBAR_NAME][TITLE_LABEL_NAME].caption
 
   TemporaryRequestEditor.close(player)
   local point = TemporaryRequestAction.requester_point_for(player)
@@ -504,11 +543,11 @@ function TemporaryRequestEditor.confirm(player)
     -- An ingredient that needs no request may still have a slot from an earlier one.
     local requested = {}
     for _, request in ipairs(requests) do
-      requested[request.name] = true
+      requested[request.name .. "/" .. request.quality] = true
     end
     local unneeded = {}
     for _, ingredient in ipairs(ingredients) do
-      if not requested[ingredient.name] then
+      if not requested[ingredient.name .. "/" .. ingredient.quality] then
         table.insert(unneeded, ingredient)
       end
     end
@@ -534,6 +573,14 @@ function TemporaryRequestEditor.confirm(player)
         item_caption(target, quality),
         target_prototype(target).localised_name,
         quantity,
+      }
+    elseif target.type == "ingredients" then
+      message = {
+        additional and "quidquid.action-ingredients-temporary-request-created-additional"
+          or "quidquid.action-ingredients-temporary-request-created",
+        caption,
+        quantity,
+        ingredient_caption(requests),
       }
     else
       message = {
@@ -563,6 +610,14 @@ function TemporaryRequestEditor.confirm(player)
       "quidquid.action-item-temporary-request-" .. key,
       item_caption(target, quality),
       target_prototype(target).localised_name,
+    }
+  elseif target.type == "ingredients" then
+    message = {
+      "quidquid.action-ingredients-temporary-request-"
+        .. (action == "remove_zero" and "removed" or "already-satisfied"),
+      caption,
+      quantity,
+      ingredient_caption(ingredients),
     }
   elseif action == "remove_zero" then
     message = {
@@ -609,7 +664,7 @@ function TemporaryRequestEditor.on_gui_click(event)
     local textfield = quantity_row_of(content)[TEXTFIELD_NAME]
     local current = parse_quantity(textfield.text) or 0
     local next_quantity
-    if target.type == "recipe" then
+    if target.type ~= "item" then
       next_quantity = element.name == PLUS_BUTTON_NAME and TemporaryRequestEditorLogic.next_quantity(current)
         or TemporaryRequestEditorLogic.previous_quantity(current)
     else
@@ -675,6 +730,42 @@ function TemporaryRequestEditor.on_cancel_button(event)
   if player ~= nil then
     TemporaryRequestEditor.close(player)
   end
+end
+
+--- Adds the remote interface other mods use to open the editor for their own
+--- ingredient lists; documented in EXTENDING.md "Temporary request editor".
+---
+--- A remote interface rather than a `require`: GUI events go to the mod that created the
+--- element, so Quidquid itself has to open the editor.
+function TemporaryRequestEditor.add_interface()
+  remote.add_interface("quidquid.temporary-request-editor", {
+    is_available = TemporaryRequestAction.is_available,
+    open = function(player_index, spec)
+      if type(spec) ~= "table" then
+        error("spec must be a table")
+      end
+      if type(spec.caption) ~= "string" and type(spec.caption) ~= "table" then
+        error("spec.caption must be a LocalisedString")
+      end
+      local ingredients, problem = TemporaryRequestEditorLogic.normalize_ingredients(spec.ingredients)
+      if ingredients == nil then
+        error("spec." .. problem)
+      end
+      for _, ingredient in ipairs(ingredients) do
+        if prototypes.item[ingredient.name] == nil then
+          error("spec.ingredients names an unknown item: " .. ingredient.name)
+        end
+        if prototypes.quality[ingredient.quality] == nil then
+          error("spec.ingredients names an unknown quality: " .. ingredient.quality)
+        end
+      end
+      if not TemporaryRequestAction.is_available(player_index) then
+        return false
+      end
+      TemporaryRequestEditor.open_ingredients(game.get_player(player_index), spec.caption, ingredients)
+      return true
+    end,
+  })
 end
 
 return TemporaryRequestEditor
