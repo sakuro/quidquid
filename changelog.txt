@@ -1,5 +1,6 @@
 ---------------------------------------------------------------------------------------------------
-Version: Unreleased
+Version: 0.14.0
+Date: 2026-12-20
   Bugfixes:
     - Pressing Enter in the temporary request editor's quantity field now confirms the request
   Modding:
