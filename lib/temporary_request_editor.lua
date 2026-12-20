@@ -707,6 +707,24 @@ function TemporaryRequestEditor.on_gui_closed(event)
   end
 end
 
+--- Confirms when Enter is pressed in the quantity textfield.
+---
+--- The confirm custom input cannot cover this: while a textfield has focus, the game
+--- types the key into it instead of raising the input, and Enter raises
+--- on_gui_confirmed on the textfield. An invalid quantity is ignored by `confirm`, the
+--- same as for the button.
+---@param event table  on_gui_confirmed; ignored unless it is the editor's textfield
+function TemporaryRequestEditor.on_gui_confirmed(event)
+  local element = event.element
+  if element == nil or not element.valid or element.name ~= TEXTFIELD_NAME then
+    return
+  end
+  local player = game.get_player(event.player_index)
+  if player ~= nil then
+    TemporaryRequestEditor.confirm(player)
+  end
+end
+
 --- Confirms on the keyboard shortcut, so Enter works without clicking Confirm.
 ---@param event table  the custom-input event
 function TemporaryRequestEditor.on_confirm_key(event)
